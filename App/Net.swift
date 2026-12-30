@@ -13,8 +13,8 @@ enum Fail: LocalizedError {
     }
 }
 
-struct Person: Identifiable { let id: Int; let name, tagline: String; let image: String? }
-struct Message: Decodable, Identifiable { let id: Int; let role: String; let alts: [String]; let idx: Int
+struct Person: Identifiable { let id: Int; let name, tagline, tag: String; let image: String? }
+struct Message: Decodable, Identifiable { let id: Int; let role: String; let alts: [String]; let idx, stars: Int
     var text: String { alts.indices.contains(idx) ? alts[idx] : "" } }
 struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, note, error: String? }
 
@@ -102,25 +102,35 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
 
     private func refreshToken() async throws { _ = try await page("/") }
 
-    // The site has no JSON list of characters, so read the cards on its home page.
-    func characters(_ search: String) async throws -> [Person] {
+    // The site has no JSON list of characters, so read them from its home page.
+    func home(_ search: String, _ tag: String) async throws -> (all: [Person], recent: [Person]) {
         let q = search.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-        let html = try await page("/?s=\(q)")
+        let html = try await page("/?s=\(q)&tag=\(tag)")
         guard let start = html.range(of: "<h2>All characters</h2>") else {
             throw Fail.server("The website's layout changed, so the app cannot read the character list.")
         }
-        let list = String(html[start.upperBound...]) as NSString
-        let card = try NSRegularExpression(pattern: #"<a href="/chat/(\d+)">(?:<img class=av src="/uploads/([^"]+)" alt="">|<span class=av>.*?</span>)<span><b class=name>(.*?)</b><span>(.*?)</span>"#, options: .dotMatchesLineSeparators)
-        return card.matches(in: list as String, range: NSRange(location: 0, length: list.length)).compactMap { m in
+        let picture = #"(?:<img class=av src="/uploads/([^"]+)" alt="">|<span class=av>.*?</span>)"#
+        let cards = try people(String(html[start.upperBound...]), #"<a href="/chat/(\d+)">"# + picture + #"<span><b class=name>(.*?)</b><span>(.*?)</span><span>([^<]*)"#)
+        var recent: [Person] = []
+        if let a = html.range(of: "<h2>Recent chats</h2>"), let b = html.range(of: "action=/logout", range: a.upperBound..<html.endIndex) {
+            recent = try people(String(html[a.upperBound..<b.lowerBound]), #"<a href="/chat/(\d+)" class="[^"]*">"# + picture + #"(.*?)</a>"#)
+        }
+        return (cards, recent)
+    }
+
+    private func people(_ text: String, _ pattern: String) throws -> [Person] {
+        let list = text as NSString
+        let card = try NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators)
+        return card.matches(in: text, range: NSRange(location: 0, length: list.length)).compactMap { m in
             func part(_ i: Int) -> String? {
-                m.range(at: i).location == NSNotFound ? nil : list.substring(with: m.range(at: i))
+                i >= m.numberOfRanges || m.range(at: i).location == NSNotFound ? nil : list.substring(with: m.range(at: i))
             }
-            func plain(_ t: String) -> String {
+            func plain(_ t: String?) -> String {
                 [("&lt;", "<"), ("&gt;", ">"), ("&#34;", "\""), ("&#39;", "'"), ("&amp;", "&")]
-                    .reduce(t) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+                    .reduce((t ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
             }
             guard let id = part(1).flatMap({ Int($0) }) else { return nil }
-            return Person(id: id, name: plain(part(3) ?? ""), tagline: plain(part(4) ?? ""), image: part(2))
+            return Person(id: id, name: plain(part(3)), tagline: plain(part(4)), tag: plain(part(5)), image: part(2))
         }
     }
 
