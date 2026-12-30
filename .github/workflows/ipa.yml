@@ -1,0 +1,29 @@
+name: Build unsigned IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and package
+        run: |
+          spec=$(find . -name project.yml -not -path './.github/*' | head -n 1)
+          if [ -z "$spec" ]; then echo "error: project.yml is missing from the repo"; exit 1; fi
+          cd "$(dirname "$spec")"
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project RevivedAI.xcodeproj -scheme RevivedAI -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/RevivedAI.app Payload/
+          zip -qry "$GITHUB_WORKSPACE/RevivedAI-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RevivedAI-unsigned-ipa
+          path: RevivedAI-unsigned.ipa
+          if-no-files-found: error
