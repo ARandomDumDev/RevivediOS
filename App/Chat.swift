@@ -87,7 +87,7 @@ struct ChatView: View {
     }
 
     private func bubble<C: View>(_ mine: Bool, @ViewBuilder content: () -> C) -> some View {
-        let fill = LinearGradient(colors: mine ? [Color.cobalt, Color(0x6a3be8, 0x7b4cf5)] : [Color.wash, Color.wash], startPoint: .topLeading, endPoint: .bottomTrailing)
+        let fill = mine ? Color.cobalt : Color.wash
         return content()
             .padding(.horizontal, 16).padding(.vertical, 10)
             .foregroundColor(mine ? Color.white : Color.ink)
