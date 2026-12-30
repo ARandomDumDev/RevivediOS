@@ -2,11 +2,13 @@ import SwiftUI
 
 @main struct RevivedApp: App {
     @StateObject private var api = API()
+    init() { setUpFonts() }
     var body: some Scene {
         WindowGroup {
             Group { if api.signedIn { RootView() } else { LoginView() } }
                 .environmentObject(api)
                 .tint(Color.cobalt)
+                .font(.site()).dynamicTypeSize(.large)
                 .safeAreaInset(edge: .top, spacing: 0) {
                     if !api.online {
                         Label("No internet connection", systemImage: "wifi.slash")
@@ -29,7 +31,7 @@ struct LoginView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Bring your characters back").font(.system(size: 40, weight: .heavy, design: .rounded))
+                Text("Bring your characters back").font(.head(40))
                 TextField("Username", text: $name).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().field()
                 SecureField("Password", text: $password).textContentType(.password).field()
                 if signup {
@@ -42,11 +44,11 @@ struct LoginView: View {
                 }
                 if !error.isEmpty { Text(error).foregroundColor(.red) }
                 Button { submit() } label: {
-                    Text(busy ? "Connecting…" : signup ? "Sign up" : "Log in").bold().frame(maxWidth: .infinity).padding(.vertical, 6)
+                    Text(busy ? "Connecting…" : signup ? "Sign up" : "Log in").font(.site(17, bold: true)).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                     .disabled(busy || name.isEmpty || password.isEmpty || (signup && !(adult && agree)))
                 Button(signup ? "I already have an account" : "Create an account") { signup.toggle(); error = "" }
-                Text("18+ only. Replies are made up by AI and can be wrong.").font(.footnote).foregroundColor(Color.soft)
+                Text("18+ only. Replies are made up by AI and can be wrong.").font(.site(13)).foregroundColor(Color.soft)
             }.frame(maxWidth: 460).padding(24).frame(maxWidth: .infinity)
         }.background(Color.paper).foregroundColor(Color.ink)
     }
@@ -69,7 +71,11 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) var width
     @State private var recent: [Person] = []
     @State private var open: Person?
+    @State private var creating = false
     var body: some View {
+        layout.sheet(isPresented: $creating) { CharacterForm(id: nil) }
+    }
+    @ViewBuilder private var layout: some View {
         if width == .regular {
             NavigationSplitView { sidebar } detail: {
                 NavigationStack {
@@ -84,9 +90,9 @@ struct RootView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
                 Button { open = nil } label: { Label("Discover", systemImage: "safari").row(open == nil) }
-                if let u = api.url("/create") { Link(destination: u) { Label("Create a character", systemImage: "plus").row(false) } }
+                Button { creating = true } label: { Label("Create a character", systemImage: "plus").row(false) }
                 if let u = api.url("/profile") { Link(destination: u) { Label("Profile", systemImage: "person").row(false) } }
-                if !recent.isEmpty { Text("Recent chats").font(.headline).padding(.top, 20).padding(.leading, 10) }
+                if !recent.isEmpty { Text("Recent chats").font(.head(18)).padding(.top, 20).padding(.leading, 10) }
                 ForEach(recent) { p in
                     Button { open = p } label: {
                         HStack { Avatar(person: p, size: 30); Text(p.name).lineLimit(1) }.row(open?.id == p.id)
@@ -120,13 +126,14 @@ struct DiscoverView: View {
     @State private var tag = ""
     @State private var error = ""
     @State private var loading = true
+    @State private var creating = false
     @State private var favorites = Set(UserDefaults.standard.array(forKey: "fav") as? [Int] ?? [])
     private let tags = ["", "Adventure", "Comedy", "Mystery", "Romance", "Sci-fi", "Study", "Other"]
     private var sorted: [Person] { people.filter { favorites.contains($0.id) } + people.filter { !favorites.contains($0.id) } }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Who do you want to talk to?").font(.system(size: 38, weight: .heavy, design: .rounded))
+                Text("Who do you want to talk to?").font(.head(38))
                 chips
                 if !error.isEmpty { Text(error).foregroundColor(.red); Button("Try again") { Task { await load() } } }
                 if loading && people.isEmpty { ProgressView().frame(maxWidth: .infinity) }
@@ -145,7 +152,9 @@ struct DiscoverView: View {
             if !Task.isCancelled { await load() }
         }
         .onChange(of: api.online) { up in if up { Task { await load() } } }
+        .sheet(isPresented: $creating, onDismiss: { Task { await load() } }) { CharacterForm(id: nil) }
         .toolbar {
+            Button { creating = true } label: { Image(systemName: "plus") }.accessibilityLabel("Create a character")
             Menu {
                 if let u = api.url("/") { Link("Open website", destination: u) }
                 Button("Log out") { Task { await api.logout() } }
@@ -157,7 +166,7 @@ struct DiscoverView: View {
             HStack {
                 ForEach(tags, id: \.self) { t in
                     Button(t.isEmpty ? "All" : t) { tag = t }
-                        .font(.subheadline.bold()).padding(.horizontal, 16).padding(.vertical, 9)
+                        .font(.site(15, bold: true)).padding(.horizontal, 16).padding(.vertical, 9)
                         .background(tag == t ? Color.ink : Color.clear)
                         .foregroundColor(tag == t ? Color.paper : Color.ink)
                         .overlay(Capsule().stroke(Color.line, lineWidth: 2))
@@ -171,9 +180,9 @@ struct DiscoverView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Color.tints[p.id % 5].aspectRatio(0.8, contentMode: .fit)
                     .overlay(Portrait(person: p, size: 64)).clipShape(RoundedRectangle(cornerRadius: 20))
-                Text(p.name).font(.system(.headline, design: .rounded))
-                Text(p.tagline).font(.subheadline).foregroundColor(Color.soft).lineLimit(2)
-                Text(p.tag).font(.caption).foregroundColor(Color.soft)
+                Text(p.name).font(.head(18))
+                Text(p.tagline).font(.site(15)).foregroundColor(Color.soft).lineLimit(2)
+                Text(p.tag).font(.site(12)).foregroundColor(Color.soft)
             }.multilineTextAlignment(.leading)
         }
         .buttonStyle(.plain)
@@ -205,7 +214,7 @@ struct Portrait: View {
     let size: CGFloat
     var body: some View {
         AsyncImage(url: person.image.flatMap { api.url("/uploads/\($0)") }) { $0.resizable().scaledToFill() }
-            placeholder: { Text(person.name.prefix(1)).font(.system(size: size, weight: .heavy, design: .rounded)).foregroundColor(.black) }
+            placeholder: { Text(person.name.prefix(1)).font(.head(size)).foregroundColor(.black) }
     }
 }
 
