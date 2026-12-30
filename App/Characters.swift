@@ -7,11 +7,11 @@ struct Draft {
     var isPublic = false
 }
 
-private func unescape(_ t: String) -> String {
+func unescape(_ t: String) -> String {
     [("&lt;", "<"), ("&gt;", ">"), ("&#34;", "\""), ("&#39;", "'"), ("&amp;", "&"), ("\r\n", "\n")]
         .reduce(t) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
 }
-private func find(_ html: String, _ pattern: String) -> String? {
+func find(_ html: String, _ pattern: String) -> String? {
     guard let r = try? NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators),
           let m = r.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
           let g = Range(m.range(at: 1), in: html) else { return nil }
@@ -29,7 +29,7 @@ private func draftIn(_ h: String) -> Draft {
 
 extension API {
     // Sends one of the website's own forms and returns the page it answers with.
-    private func send(_ path: String, _ fields: [String: String], image: Data? = nil, timeout: TimeInterval = 40) async throws -> (String, String) {
+    func send(_ path: String, _ fields: [String: String], image: Data? = nil, timeout: TimeInterval = 40) async throws -> (String, String) {
         _ = try await page("/")
         let edge = UUID().uuidString
         var body = Data()
