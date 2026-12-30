@@ -32,133 +32,173 @@ struct BubbleShape: Shape {
     }
 }
 
-// Text with *actions* dimmed and "speech" in its own bubble, like the website.
+// The website's fonts, at fixed sizes so system font changes cannot replace or resize them.
+extension Font {
+    static func site(_ size: CGFloat = 17, bold: Bool = false) -> Font {
+        .custom(bold ? "AtkinsonHyperlegible-Bold" : "AtkinsonHyperlegible-Regular", fixedSize: size)
+    }
+    static func head(_ size: CGFloat) -> Font { Font(UIFont.head(size) as CTFont) }
+}
+extension UIFont {
+    static func head(_ size: CGFloat) -> UIFont {
+        let axes: [Int: CGFloat] = [2003265652: 800, 1869640570: min(96, max(12, size))] // weight, optical size
+        let d = UIFontDescriptor(fontAttributes: [.name: "BricolageGrotesque-96ptExtraBold",
+            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): axes])
+        return UIFont(descriptor: d, size: size)
+    }
+}
+
+@MainActor func setUpFonts() {
+    for url in Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? [] {
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+    }
+    UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.head(18)]
+    UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont.head(34)]
+}
+
+struct Word: Identifiable { let id: Int; let start: Int; var letters: [Character]; let italic: Bool; let bold: Bool }
+struct Block: Identifiable { let id: Int; let speech: Bool; var lines: [[Word]] }
+
+// *actions* are italic, **bold** is bold, and "speech" gets its own bubble without the quote marks.
+func parse(_ text: String, upTo limit: Int) -> [Block] {
+    var blocks: [Block] = [], words: [Word] = []
+    var word: Word?
+    var speech = false, closing = false, italic = false, bold = false
+    var stars = 0, count = 0
+    func endWord() { if let w = word { words.append(w); word = nil; count += 1 } }
+    func endLine() {
+        endWord()
+        if words.isEmpty { return }
+        if blocks.last?.speech == speech { blocks[blocks.count - 1].lines.append(words) }
+        else { blocks.append(Block(id: blocks.count, speech: speech, lines: [words])) }
+        words = []
+    }
+    func flushStars() {
+        if stars >= 2 { bold.toggle() } else if stars == 1 { italic.toggle() }
+        stars = 0
+    }
+    for (i, ch) in text.enumerated() {
+        if i > limit { break }
+        if ch == "*" { stars += 1; continue }
+        flushStars()
+        if closing && !".,!?;:…".contains(ch) { endLine(); speech = false; closing = false }
+        if ch == "“" || (ch == "\"" && !speech) { endLine(); speech = true }
+        else if ch == "”" || ch == "\"" { closing = speech }
+        else if ch.isNewline { endLine(); speech = false; closing = false }
+        else {
+            if word == nil { word = Word(id: count, start: i, letters: [], italic: italic, bold: bold) }
+            word?.letters.append(ch)
+            if ch == " " { endWord() }
+        }
+    }
+    endLine()
+    return blocks
+}
+
+struct Speech: ViewModifier {
+    let mine: Bool
+    func body(content: Content) -> some View {
+        let fill = mine ? Color.white : Color.paper
+        content.padding(.horizontal, 13).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 16).fill(fill))
+            .background(alignment: .bottomLeading) {
+                Path { p in p.move(to: .zero); p.addLine(to: CGPoint(x: 11, y: 0)); p.addLine(to: CGPoint(x: 0, y: 9)); p.closeSubpath() }
+                    .fill(fill).frame(width: 11, height: 9).offset(x: 14, y: 7)
+            }
+            .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+            .padding(.bottom, 8)
+    }
+}
+
+// One renderer for typing and finished replies, so nothing moves when typing ends.
 struct RichText: View {
     let text: String
     let mine: Bool
-    private var parts: [(String, Bool)] {
-        var out: [(String, Bool)] = []
-        var rest = Substring(text)
-        while let m = rest.range(of: "[\"“][^\"“”\n]+[\"”]", options: .regularExpression) {
-            out.append((String(rest[..<m.lowerBound]), false))
-            out.append((String(rest[m].dropFirst().dropLast()), true))
-            rest = rest[m.upperBound...]
-        }
-        out.append((String(rest), false))
-        return out.map { ($0.0.trimmingCharacters(in: .whitespacesAndNewlines), $0.1) }.filter { !$0.0.isEmpty }
-    }
-    private func styled(_ s: String) -> AttributedString {
-        var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
-        for run in a.runs where run.inlinePresentationIntent?.contains(.emphasized) == true {
-            a[run.range].foregroundColor = mine ? Color.white.opacity(0.85) : Color.soft
-        }
-        return a
-    }
+    var shown = Int.max
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                if part.1 {
-                    Text(styled(part.0)).padding(.horizontal, 13).padding(.vertical, 6)
-                        .background(mine ? Color.white : Color.paper)
-                        .foregroundColor(mine ? Color(0x101a3d, 0x101a3d) : Color.ink)
-                        .clipShape(Capsule(style: .continuous))
-                        .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
-                } else { Text(styled(part.0)) }
+        if text.count > 6000 && shown == Int.max { Text(text).font(.site()) }
+        else {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(parse(text, upTo: shown == Int.max ? shown : shown + 12)) { block in
+                    if block.speech { lines(block).modifier(Speech(mine: mine)) } else { lines(block) }
+                }
+            }
+        }
+    }
+    private func lines(_ block: Block) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
+                Flow { ForEach(line) { word($0, block.speech) } }
+            }
+        }
+    }
+    @ViewBuilder private func word(_ w: Word, _ speech: Bool) -> some View {
+        let dark = Color(0x101a3d, 0x101a3d)
+        let base = speech ? (mine ? dark : Color.ink) : (mine ? Color.white : Color.ink)
+        let color = w.italic && !speech ? (mine ? Color.white.opacity(0.85) : Color.soft) : base
+        let font = w.italic ? Font.custom("AtkinsonHyperlegible-Italic", fixedSize: 17) : Font.site(17, bold: w.bold)
+        if shown > w.start && shown - w.start > w.letters.count + 30 {
+            Text(String(w.letters)).font(font).foregroundColor(color)
+        } else {
+            HStack(spacing: 0) {
+                ForEach(Array(w.letters.enumerated()), id: \.offset) { n, ch in
+                    let on = shown > w.start + n
+                    Text(String(ch)).font(font).foregroundColor(color)
+                        .opacity(on ? 1 : 0).blur(radius: on ? 0 : 7).offset(y: on ? 0 : 7)
+                        .animation(.easeOut(duration: 0.45), value: on)
+                }
             }
         }
     }
 }
 
 @MainActor final class Typer: ObservableObject {
-    @Published var text = ""
     @Published var shown = 0
+    private(set) var text = ""
+    private var letters: [Character] = []
+    private var words = 0
     private var task: Task<Void, Never>?
-    var done: Bool { shown >= text.count }
+    var done: Bool { shown >= letters.count }
     func set(_ new: String) {
         text = new
+        letters = Array(new)
         guard task == nil else { return }
         task = Task {
             while !Task.isCancelled && !done {
+                if letters[shown] == " " { words += 1 }
                 shown += 1
-                let ms = max(10, 30 - Double(shown) * 0.2)
+                // Same pace as the website: it speeds up per word, not per letter.
+                let ms = max(16, 30 - Double(words) * 0.2)
                 try? await Task.sleep(nanoseconds: UInt64(ms * 1_000_000))
             }
             task = nil
         }
     }
-    func reset() { task?.cancel(); task = nil; text = ""; shown = 0 }
+    func reset() { task?.cancel(); task = nil; text = ""; letters = []; words = 0; shown = 0 }
 }
 
 struct Flow: Layout {
-    private func arrange(_ width: CGFloat, _ views: Subviews) -> (points: [CGPoint], size: CGSize) {
+    private func arrange(_ proposed: CGFloat?, _ views: Subviews) -> (points: [CGPoint], sizes: [CGSize], size: CGSize) {
+        // Never lay out on an endless line: that made the screen wider than the device and shake.
+        let width = proposed.map { $0.isFinite ? $0 : 600 } ?? 600
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
-        var points: [CGPoint] = []
+        var points: [CGPoint] = [], sizes: [CGSize] = []
         for v in views {
-            let s = v.sizeThatFits(.unspecified)
+            var s = v.sizeThatFits(.unspecified)
+            if s.width > width { s = v.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
             if x > 0 && x + s.width > width { x = 0; y += row; row = 0 }
-            points.append(CGPoint(x: x, y: y))
+            points.append(CGPoint(x: x, y: y)); sizes.append(s)
             x += s.width; row = max(row, s.height); widest = max(widest, x)
         }
-        return (points, CGSize(width: widest, height: y + row))
+        return (points, sizes, CGSize(width: min(widest, width), height: y + row))
     }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(proposal.width ?? .infinity, subviews).size
+        arrange(proposal.width, subviews).size
     }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let p = arrange(bounds.width, subviews).points
+        let a = arrange(bounds.width, subviews)
         for (i, v) in subviews.enumerated() {
-            v.place(at: CGPoint(x: bounds.minX + p[i].x, y: bounds.minY + p[i].y), proposal: .unspecified)
-        }
-    }
-}
-
-// Each word takes its space at once; its letters then float up out of a blur.
-struct TypingText: View {
-    struct Word: Identifiable { let id: Int; let start: Int; let letters: [Character]; let italic: Bool }
-    @ObservedObject var typer: Typer
-    private var lines: [[Word]] {
-        var all: [[Word]] = [[]]
-        var letters: [Character] = []
-        var italic = false, wordItalic = false
-        var start = 0, i = 0, id = 0
-        func flush() {
-            if !letters.isEmpty { all[all.count - 1].append(Word(id: id, start: start, letters: letters, italic: wordItalic)); id += 1; letters = [] }
-        }
-        for ch in typer.text {
-            if i > typer.shown + 12 { break }
-            if ch == "*" { italic.toggle() }
-            else if ch.isNewline { flush(); all.append([]) }
-            else {
-                if letters.isEmpty { start = i; wordItalic = italic }
-                letters.append(ch)
-                if ch == " " { flush() }
-            }
-            i += 1
-        }
-        flush()
-        return all.filter { !$0.isEmpty }
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                Flow { ForEach(line) { word($0) } }
-            }
-        }
-    }
-    @ViewBuilder private func word(_ w: Word) -> some View {
-        let color = w.italic ? Color.soft : Color.ink
-        let font = w.italic ? Font.body.italic() : Font.body
-        if typer.shown > w.start + w.letters.count + 30 {
-            Text(String(w.letters)).font(font).foregroundColor(color)
-        } else {
-            HStack(spacing: 0) {
-                ForEach(Array(w.letters.enumerated()), id: \.offset) { n, ch in
-                    let on = typer.shown > w.start + n
-                    Text(String(ch)).font(font).foregroundColor(color)
-                        .opacity(on ? 1 : 0).blur(radius: on ? 0 : 8).offset(y: on ? 0 : 7)
-                        .animation(.easeOut(duration: 0.8), value: on)
-                }
-            }
+            v.place(at: CGPoint(x: bounds.minX + a.points[i].x, y: bounds.minY + a.points[i].y), proposal: ProposedViewSize(a.sizes[i]))
         }
     }
 }
