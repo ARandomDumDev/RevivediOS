@@ -22,6 +22,8 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
     @Published var signedIn = UserDefaults.standard.bool(forKey: "signedIn") {
         didSet { UserDefaults.standard.set(signedIn, forKey: "signedIn") } }
     @Published var online = true
+    @Published var waitingRoom = false
+    @Published var serverStatusCode = 0
     @Published var server = UserDefaults.standard.string(forKey: "server")
         ?? Bundle.main.object(forInfoDictionaryKey: "ServerURL") as? String ?? "https://revived.nexusnet.party"
     var csrf = ""
@@ -57,6 +59,13 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
             do {
                 let (data, resp) = try await session.data(for: r)
                 guard let http = resp as? HTTPURLResponse else { throw last }
+                if http.statusCode == 502 {
+                    waitingRoom = true
+                    serverStatusCode = 502
+                } else if http.statusCode < 500 {
+                    waitingRoom = false
+                    serverStatusCode = 0
+                }
                 if http.statusCode < 500 { saveCookie(); return (data, http) }
                 last = .server("The server has a problem (\(http.statusCode)). Try again shortly.")
             } catch let e as URLError {
@@ -67,6 +76,20 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
             if n < tries { try await Task.sleep(nanoseconds: UInt64(n) * 1_000_000_000) }
         }
         throw last
+    }
+
+    // The waiting room checks gently in the background instead of making users
+    // repeatedly tap Retry while the gateway is still unavailable.
+    func retryServer() async {
+        do {
+            let (_, response) = try await request("/", timeout: 12)
+            if response.statusCode < 500 {
+                waitingRoom = false
+                serverStatusCode = 0
+            }
+        } catch {
+            // Keep the waiting room visible until a healthy response arrives.
+        }
     }
 
     func check(_ data: Data, _ http: HTTPURLResponse) throws {
