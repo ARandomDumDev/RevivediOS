@@ -13,6 +13,7 @@ struct ChatView: View {
     @State private var skip = false
     @State private var redoing = false
     @State private var confirmReset = false
+    @State private var settings = false
     @State private var editing: Message?
     @State private var edited = ""
     @State private var follower: Task<Void, Never>?
@@ -33,21 +34,21 @@ struct ChatView: View {
                 }.padding().frame(maxWidth: 820).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: messages.last?.id) { _ in scroll.scrollTo("end") }
-            .onChange(of: typer.shown) { n in if n % 8 == 0 { scroll.scrollTo("end") } }
+            .onChange(of: messages.last?.id) { _ in scroll.scrollTo("end", anchor: .bottom) }
+            .onChange(of: typer.shown) { n in if n % 8 == 0 { scroll.scrollTo("end", anchor: .bottom) } }
         }
         .background(Color.paper).foregroundColor(Color.ink)
         .safeAreaInset(edge: .bottom) { composer }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack { Avatar(person: person, size: 34); Text(person.name).font(.system(.headline, design: .rounded)) }
+                HStack { Avatar(person: person, size: 34); Text(person.name).font(.head(18)) }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
                     Button("Undo my last message") { change(["action": "rewind"]) }
                     Button("New chat", role: .destructive) { confirmReset = true }
-                    if let u = api.url("/chat/\(person.id)") { Link("Memory and more on the website", destination: u) }
+                    Button("Memory and character") { settings = true }
                 } label: { Image(systemName: "ellipsis.circle") }.disabled(busy)
             }
         }
@@ -59,6 +60,7 @@ struct ChatView: View {
             Button("Save") { if let m = editing { change(["action": "edit", "id": m.id, "text": edited]) } }
             Button("Cancel", role: .cancel) {}
         }
+        .sheet(isPresented: $settings, onDismiss: { resume() }) { ChatSettings(id: person.id) }
         .onAppear { resume() }
         .onDisappear { follower?.cancel(); typer.reset() }
         .onChange(of: phase) { if $0 == .active { resume() } }
@@ -92,7 +94,8 @@ struct ChatView: View {
         HStack(alignment: .top, spacing: 10) {
             Avatar(person: person, size: 36)
             bubble(false) {
-                if typer.text.isEmpty { Dots() } else { TypingText(typer: typer) }
+                if typer.text.isEmpty { Dots() }
+                else { RichText(text: typer.text, mine: false, shown: typer.shown).frame(maxWidth: .infinity, alignment: .leading) }
             }
             Spacer(minLength: 24)
         }
@@ -109,12 +112,12 @@ struct ChatView: View {
                     .accessibilityLabel("Rate \(s) of 4 stars")
             }
             Spacer()
-        }.font(.subheadline).foregroundColor(Color.soft).padding(.leading, 46)
+        }.font(.site(15)).foregroundColor(Color.soft).padding(.leading, 46)
     }
 
     private var composer: some View {
         VStack(spacing: 8) {
-            if !status.isEmpty { Text(status).font(.footnote).foregroundColor(Color.soft) }
+            if !status.isEmpty { Text(status).font(.site(13)).foregroundColor(Color.soft) }
             if !loaded { Button("Try again") { resume() } }
             else if busy && status.contains("line") { Button("Push forward") { Task { try? await api.post(job, ["action": "push"]) } }.buttonStyle(.bordered) }
             else if !busy { moves }
@@ -145,7 +148,7 @@ struct ChatView: View {
         }
     }
     private func move(_ title: String, _ say: String) -> some View {
-        Button(title) { run("send", say) }.font(.footnote.bold()).buttonStyle(.bordered).buttonBorderShape(.capsule)
+        Button(title) { run("send", say) }.font(.site(13, bold: true)).buttonStyle(.bordered).buttonBorderShape(.capsule)
     }
 
     private func resume() {
