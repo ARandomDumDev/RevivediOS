@@ -18,8 +18,14 @@ import SwiftUI
 
 struct LoginView: View {
     @EnvironmentObject var api: API
-    @State private var name = "", password = "", server = "", error = ""
-    @State private var signup = false, adult = false, agree = false, busy = false
+    @State private var name = ""
+    @State private var password = ""
+    @State private var server = ""
+    @State private var error = ""
+    @State private var signup = false
+    @State private var adult = false
+    @State private var agree = false
+    @State private var busy = false
     var body: some View {
         NavigationStack {
             Form {
@@ -52,7 +58,8 @@ struct LoginView: View {
 struct HomeView: View {
     @EnvironmentObject var api: API
     @State private var people: [Person] = []
-    @State private var search = "", error = ""
+    @State private var search = ""
+    @State private var error = ""
     @State private var loading = true
     var body: some View {
         NavigationStack {
