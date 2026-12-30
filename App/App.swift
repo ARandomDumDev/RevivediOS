@@ -15,7 +15,76 @@ import SwiftUI
                             .frame(maxWidth: .infinity).padding(6).background(Color.sun).foregroundColor(.black)
                     }
                 }
+                .overlay {
+                    if api.waitingRoom {
+                        ServerWaitingRoom()
+                            .environmentObject(api)
+                            .transition(.opacity)
+                            .zIndex(10)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: api.waitingRoom)
         }
+    }
+}
+
+
+struct ServerWaitingRoom: View {
+    @EnvironmentObject private var api: API
+    @State private var checking = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "server.rack")
+                .font(.system(size: 42, weight: .medium))
+                .foregroundStyle(Color.cobalt)
+            Text("da servers r down")
+                .font(.head(30))
+                .multilineTextAlignment(.center)
+            Text("The server gateway returned a 502 error. You're in the waiting room while we check whether it has recovered.")
+                .font(.site(16))
+                .foregroundStyle(Color.soft)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            ProgressView()
+                .padding(.top, 4)
+            Text("Checking automatically every 15 seconds")
+                .font(.site(13))
+                .foregroundStyle(Color.soft)
+            Button {
+                Task { await checkNow() }
+            } label: {
+                Text(checking ? "Checking…" : "Check again")
+                    .font(.site(16, bold: true))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .disabled(checking)
+        }
+        .padding(28)
+        .frame(maxWidth: 420)
+        .background(Color.paper)
+        .foregroundStyle(Color.ink)
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.line, lineWidth: 1))
+        .shadow(radius: 24)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.58).ignoresSafeArea())
+        .task {
+            while api.waitingRoom && !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                if api.waitingRoom && !Task.isCancelled { await api.retryServer() }
+            }
+        }
+    }
+
+    @MainActor private func checkNow() async {
+        checking = true
+        await api.retryServer()
+        checking = false
     }
 }
 
