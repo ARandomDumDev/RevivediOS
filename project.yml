@@ -1,0 +1,25 @@
+name: RevivedAI
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  RevivedAI:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: party.nexusnet.revived
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SERVER_URL: https://revived.nexusnet.party
+schemes:
+  RevivedAI:
+    build:
+      targets:
+        RevivedAI: all
