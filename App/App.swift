@@ -72,6 +72,7 @@ struct RootView: View {
     @State private var recent: [Person] = []
     @State private var open: Person?
     @State private var creating = false
+    @State private var universes = false
     var body: some View {
         layout.sheet(isPresented: $creating) { CharacterForm(id: nil) }
     }
@@ -79,7 +80,8 @@ struct RootView: View {
         if width == .regular {
             NavigationSplitView { sidebar } detail: {
                 NavigationStack {
-                    if let p = open { ChatView(person: p).id(p.id) } else { DiscoverView(recent: $recent) }
+                    if universes { UniversesView() }
+                    else if let p = open { ChatView(person: p).id(p.id) } else { DiscoverView(recent: $recent) }
                 }
             }
         } else {
@@ -89,12 +91,13 @@ struct RootView: View {
     private var sidebar: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                Button { open = nil } label: { Label("Discover", systemImage: "safari").row(open == nil) }
+                Button { open = nil; universes = false } label: { Label("Discover", systemImage: "safari").row(open == nil && !universes) }
+                Button { universes = true } label: { Label("Universes", systemImage: "globe").row(universes) }
                 Button { creating = true } label: { Label("Create a character", systemImage: "plus").row(false) }
                 if let u = api.url("/profile") { Link(destination: u) { Label("Profile", systemImage: "person").row(false) } }
                 if !recent.isEmpty { Text("Recent chats").font(.head(18)).padding(.top, 20).padding(.leading, 10) }
                 ForEach(recent) { p in
-                    Button { open = p } label: {
+                    Button { open = p; universes = false } label: {
                         HStack { Avatar(person: p, size: 30); Text(p.name).lineLimit(1) }.row(open?.id == p.id)
                     }
                 }
@@ -154,6 +157,7 @@ struct DiscoverView: View {
         .onChange(of: api.online) { up in if up { Task { await load() } } }
         .sheet(isPresented: $creating, onDismiss: { Task { await load() } }) { CharacterForm(id: nil) }
         .toolbar {
+            NavigationLink { UniversesView() } label: { Image(systemName: "globe") }.accessibilityLabel("Universes")
             Button { creating = true } label: { Image(systemName: "plus") }.accessibilityLabel("Create a character")
             Menu {
                 if let u = api.url("/") { Link("Open website", destination: u) }
