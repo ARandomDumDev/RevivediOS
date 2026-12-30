@@ -5,8 +5,12 @@ struct ChatView: View {
     @Environment(\.scenePhase) private var phase
     let person: Person
     @State private var messages: [Message] = []
-    @State private var draft = "", status = "", live = ""
-    @State private var busy = false, loaded = false, confirmReset = false
+    @State private var draft = ""
+    @State private var status = ""
+    @State private var live = ""
+    @State private var busy = false
+    @State private var loaded = false
+    @State private var confirmReset = false
     @State private var follower: Task<Void, Never>?
     init(person: Person) { self.person = person }
     private var chat: String { "/api/chat/\(person.id)" }
