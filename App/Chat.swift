@@ -14,6 +14,8 @@ struct ChatView: View {
     @State private var redoing = false
     @State private var confirmReset = false
     @State private var settings = false
+    @State private var pinned = true
+    @State private var height: CGFloat = 0
     @State private var editing: Message?
     @State private var edited = ""
     @State private var follower: Task<Void, Never>?
@@ -30,12 +32,15 @@ struct ChatView: View {
                     ForEach(visible) { row($0) }
                     if busy { liveRow }
                     else if messages.count > 1, let last = messages.last, last.role == "assistant" { tools(last) }
-                    Color.clear.frame(height: 1).id("end")
+                    Color.clear.frame(height: 1).id("end").onAppear { pinned = true }
                 }.padding().frame(maxWidth: 820).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: messages.last?.id) { _ in scroll.scrollTo("end", anchor: .bottom) }
-            .onChange(of: typer.shown) { n in if n % 8 == 0 { scroll.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: messages.last?.id) { _ in withAnimation(.easeOut(duration: 0.35)) { scroll.scrollTo("end", anchor: .bottom) } }
+            .simultaneousGesture(DragGesture().onChanged { if $0.translation.height > 10 { pinned = false } })
+            .onChange(of: height) { _ in
+                if pinned { withAnimation(.easeOut(duration: 0.45)) { scroll.scrollTo("end", anchor: .bottom) } }
+            }
         }
         .background(Color.paper).foregroundColor(Color.ink)
         .safeAreaInset(edge: .bottom) { composer }
@@ -99,6 +104,7 @@ struct ChatView: View {
             }
             Spacer(minLength: 24)
         }
+        .background(GeometryReader { g in Color.clear.onChange(of: g.size.height) { height = $0 } })
     }
 
     private func tools(_ m: Message) -> some View {
@@ -184,6 +190,7 @@ struct ChatView: View {
     private func run(_ action: String, _ text: String) {
         follower?.cancel()
         typer.reset()
+        pinned = true
         busy = true; skip = false; draft = ""; status = ""
         redoing = action == "regen"
         let before = messages.last?.id ?? 0
