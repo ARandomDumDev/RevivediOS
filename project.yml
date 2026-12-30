@@ -1,5 +1,6 @@
 name: RevivedAI
 options:
+  preGenCommand: "mkdir -p App/Fonts && curl -sSfL -o App/Fonts/Regular.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/atkinsonhyperlegible/AtkinsonHyperlegible-Regular.ttf && curl -sSfL -o App/Fonts/Bold.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/atkinsonhyperlegible/AtkinsonHyperlegible-Bold.ttf && curl -sSfL -o App/Fonts/Italic.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/atkinsonhyperlegible/AtkinsonHyperlegible-Italic.ttf && curl -sSfL -o App/Fonts/Head.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/bricolagegrotesque/BricolageGrotesque%5Bopsz%2Cwdth%2Cwght%5D.ttf"
   deploymentTarget:
     iOS: "16.0"
 targets:
