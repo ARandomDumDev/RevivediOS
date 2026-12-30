@@ -24,11 +24,11 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
     @Published var online = true
     @Published var server = UserDefaults.standard.string(forKey: "server")
         ?? Bundle.main.object(forInfoDictionaryKey: "ServerURL") as? String ?? "https://revived.nexusnet.party"
-    private var csrf = ""
+    var csrf = ""
     private let monitor = NWPathMonitor()
     private let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 20
+        c.timeoutIntervalForRequest = 420
         return URLSession(configuration: c)
     }()
 
@@ -42,9 +42,10 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
     func url(_ path: String) -> URL? { URL(string: path, relativeTo: URL(string: server))?.absoluteURL }
 
     // Only reads are retried. Repeating a write could send a message twice.
-    private func request(_ path: String, body: Data? = nil, type: String = "") async throws -> (Data, HTTPURLResponse) {
+    func request(_ path: String, body: Data? = nil, type: String = "", timeout: TimeInterval = 20) async throws -> (Data, HTTPURLResponse) {
         guard let url = url(path), url.scheme == "https" else { throw Fail.unreachable("The server address must start with https://") }
         var r = URLRequest(url: url)
+        r.timeoutInterval = timeout
         if let body {
             r.httpMethod = "POST"; r.httpBody = body
             r.setValue(type, forHTTPHeaderField: "Content-Type")
@@ -68,7 +69,7 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
         throw last
     }
 
-    private func check(_ data: Data, _ http: HTTPURLResponse) throws {
+    func check(_ data: Data, _ http: HTTPURLResponse) throws {
         if http.url?.path == "/login" { signedIn = false; throw Fail.signedOut }
         if http.statusCode == 429 { throw Fail.server("Too many tries. Wait a minute.") }
         if http.statusCode == 404 { throw Fail.server("Not found. It may have been deleted or hidden.") }
@@ -86,14 +87,14 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
     }
 
     // The login page and home page both carry the CSRF token the site expects.
-    private func readToken(_ data: Data) throws {
+    func readToken(_ data: Data) throws {
         let html = String(decoding: data, as: UTF8.self)
         guard let m = html.range(of: #"name=csrf value="[0-9a-f]+"#, options: .regularExpression),
               let token = html[m].split(separator: "\"").last else { throw Fail.server("This is not a Revived AI server.") }
         csrf = String(token)
     }
 
-    private func page(_ path: String) async throws -> String {
+    func page(_ path: String) async throws -> String {
         let (d, h) = try await request(path)
         try check(d, h)
         try readToken(d)
@@ -170,7 +171,7 @@ struct Job: Decodable { let none, done, regen: Bool?; let pos: Int?; let text, n
         try check(d, h)
     }
 
-    private func form(_ path: String, _ fields: [String: String]) async throws -> (Data, HTTPURLResponse) {
+    func form(_ path: String, _ fields: [String: String]) async throws -> (Data, HTTPURLResponse) {
         let s = fields.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }.joined(separator: "&")
         return try await request(path, body: Data(s.utf8), type: "application/x-www-form-urlencoded")
     }
