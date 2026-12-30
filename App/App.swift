@@ -4,12 +4,13 @@ import SwiftUI
     @StateObject private var api = API()
     var body: some Scene {
         WindowGroup {
-            Group { if api.signedIn { HomeView() } else { LoginView() } }
+            Group { if api.signedIn { RootView() } else { LoginView() } }
                 .environmentObject(api)
-                .safeAreaInset(edge: .top) {
+                .tint(Color.cobalt)
+                .safeAreaInset(edge: .top, spacing: 0) {
                     if !api.online {
                         Label("No internet connection", systemImage: "wifi.slash")
-                            .frame(maxWidth: .infinity).padding(6).background(.yellow).foregroundColor(.black)
+                            .frame(maxWidth: .infinity).padding(6).background(Color.sun).foregroundColor(.black)
                     }
                 }
         }
@@ -20,99 +21,199 @@ struct LoginView: View {
     @EnvironmentObject var api: API
     @State private var name = ""
     @State private var password = ""
-    @State private var server = ""
     @State private var error = ""
-    @State private var signup = false
     @State private var adult = false
     @State private var agree = false
+    @State private var signup = false
     @State private var busy = false
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Username", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Password", text: $password)
-                    Toggle("Create a new account", isOn: $signup)
-                    if signup {
-                        Toggle("I am 18 or older", isOn: $adult)
-                        Toggle("I agree to the Terms and Privacy Policy", isOn: $agree)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Bring your characters back").font(.system(size: 40, weight: .heavy, design: .rounded))
+                TextField("Username", text: $name).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().field()
+                SecureField("Password", text: $password).textContentType(.password).field()
+                if signup {
+                    Toggle("I am 18 or older", isOn: $adult)
+                    Toggle("I agree to the Terms and Privacy Policy", isOn: $agree)
+                    HStack {
                         if let u = api.url("/terms") { Link("Terms", destination: u) }
-                        if let u = api.url("/privacy") { Link("Privacy Policy", destination: u) }
+                        if let u = api.url("/privacy") { Link("Privacy", destination: u) }
                     }
                 }
-                Section("Server") { TextField("https://…", text: $server).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled() }
                 if !error.isEmpty { Text(error).foregroundColor(.red) }
-                Button(busy ? "Connecting…" : signup ? "Sign up" : "Log in") {
-                    busy = true; error = ""; api.setServer(server)
-                    Task {
-                        do { try await api.login(name: name, password: password, signup: signup) }
-                        catch let e { error = e.localizedDescription }
-                        busy = false
-                    }
-                }.disabled(busy || name.isEmpty || password.isEmpty || (signup && !(adult && agree)))
-            }.navigationTitle("Revived AI")
-        }.onAppear { server = api.server }
+                Button { submit() } label: {
+                    Text(busy ? "Connecting…" : signup ? "Sign up" : "Log in").bold().frame(maxWidth: .infinity).padding(.vertical, 6)
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .disabled(busy || name.isEmpty || password.isEmpty || (signup && !(adult && agree)))
+                Button(signup ? "I already have an account" : "Create an account") { signup.toggle(); error = "" }
+                Text("18+ only. Replies are made up by AI and can be wrong.").font(.footnote).foregroundColor(Color.soft)
+            }.frame(maxWidth: 460).padding(24).frame(maxWidth: .infinity)
+        }.background(Color.paper).foregroundColor(Color.ink)
+    }
+    private func submit() {
+        busy = true; error = ""
+        Task {
+            do { try await api.login(name: name, password: password, signup: signup) }
+            catch let e { error = e.localizedDescription }
+            busy = false
+        }
     }
 }
 
-struct HomeView: View {
+extension View {
+    func field() -> some View { padding(14).background(Color.wash).cornerRadius(10) }
+}
+
+struct RootView: View {
     @EnvironmentObject var api: API
-    @State private var people: [Person] = []
-    @State private var search = ""
-    @State private var error = ""
-    @State private var loading = true
+    @Environment(\.horizontalSizeClass) var width
+    @State private var recent: [Person] = []
+    @State private var open: Person?
     var body: some View {
-        NavigationStack {
-            List {
-                if !error.isEmpty {
-                    Text(error).foregroundColor(.red)
-                    Button("Try again") { Task { await load() } }
-                }
-                if loading && people.isEmpty { ProgressView() }
-                else if people.isEmpty && error.isEmpty { Text("No characters found.") }
-                ForEach(people) { p in
-                    NavigationLink { ChatView(person: p) } label: {
-                        HStack {
-                            Avatar(person: p)
-                            VStack(alignment: .leading) {
-                                Text(p.name).font(.headline)
-                                Text(p.tagline).font(.subheadline).foregroundColor(.secondary).lineLimit(2)
-                            }
-                        }
-                    }
+        if width == .regular {
+            NavigationSplitView { sidebar } detail: {
+                NavigationStack {
+                    if let p = open { ChatView(person: p).id(p.id) } else { DiscoverView(recent: $recent) }
                 }
             }
-            .navigationTitle("Characters")
-            .searchable(text: $search)
-            .refreshable { await load() }
-            .task(id: search) {
-                if !search.isEmpty { try? await Task.sleep(nanoseconds: 300_000_000) }
-                if !Task.isCancelled { await load() }
-            }
-            .onChange(of: api.online) { up in if up { Task { await load() } } }
-            .toolbar {
-                Menu {
-                    if let u = api.url("/") { Link("Open website", destination: u) }
-                    Button("Log out") { Task { await api.logout() } }
-                } label: { Image(systemName: "ellipsis.circle") }
-            }
+        } else {
+            NavigationStack { DiscoverView(recent: $recent) }
         }
     }
-    func load() async {
+    private var sidebar: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+                Button { open = nil } label: { Label("Discover", systemImage: "safari").row(open == nil) }
+                if let u = api.url("/create") { Link(destination: u) { Label("Create a character", systemImage: "plus").row(false) } }
+                if let u = api.url("/profile") { Link(destination: u) { Label("Profile", systemImage: "person").row(false) } }
+                if !recent.isEmpty { Text("Recent chats").font(.headline).padding(.top, 20).padding(.leading, 10) }
+                ForEach(recent) { p in
+                    Button { open = p } label: {
+                        HStack { Avatar(person: p, size: 30); Text(p.name).lineLimit(1) }.row(open?.id == p.id)
+                    }
+                }
+                Button { Task { await api.logout() } } label: { Label("Log out", systemImage: "rectangle.portrait.and.arrow.right").row(false) }
+                    .padding(.top, 24)
+            }.padding(12)
+        }
+        .foregroundColor(.white).tint(.white)
+        .background(Color.side.ignoresSafeArea())
+        .navigationTitle("Revived AI")
+        .toolbarBackground(Color.side, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+    }
+}
+
+extension View {
+    func row(_ here: Bool) -> some View {
+        frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal, 10)
+            .background(Color.white.opacity(here ? 0.16 : 0)).cornerRadius(8).contentShape(Rectangle())
+    }
+}
+
+struct DiscoverView: View {
+    @EnvironmentObject var api: API
+    @Binding var recent: [Person]
+    @State private var people: [Person] = []
+    @State private var search = ""
+    @State private var tag = ""
+    @State private var error = ""
+    @State private var loading = true
+    @State private var favorites = Set(UserDefaults.standard.array(forKey: "fav") as? [Int] ?? [])
+    private let tags = ["", "Adventure", "Comedy", "Mystery", "Romance", "Sci-fi", "Study", "Other"]
+    private var sorted: [Person] { people.filter { favorites.contains($0.id) } + people.filter { !favorites.contains($0.id) } }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Who do you want to talk to?").font(.system(size: 38, weight: .heavy, design: .rounded))
+                chips
+                if !error.isEmpty { Text(error).foregroundColor(.red); Button("Try again") { Task { await load() } } }
+                if loading && people.isEmpty { ProgressView().frame(maxWidth: .infinity) }
+                else if people.isEmpty && error.isEmpty { Text("No characters found.") }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 16)], spacing: 24) {
+                    ForEach(sorted) { card($0) }
+                }
+            }.padding(20)
+        }
+        .background(Color.paper).foregroundColor(Color.ink)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Search characters")
+        .refreshable { await load() }
+        .task(id: search + "|" + tag) {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            if !Task.isCancelled { await load() }
+        }
+        .onChange(of: api.online) { up in if up { Task { await load() } } }
+        .toolbar {
+            Menu {
+                if let u = api.url("/") { Link("Open website", destination: u) }
+                Button("Log out") { Task { await api.logout() } }
+            } label: { Image(systemName: "ellipsis.circle") }
+        }
+    }
+    private var chips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack {
+                ForEach(tags, id: \.self) { t in
+                    Button(t.isEmpty ? "All" : t) { tag = t }
+                        .font(.subheadline.bold()).padding(.horizontal, 16).padding(.vertical, 9)
+                        .background(tag == t ? Color.ink : Color.clear)
+                        .foregroundColor(tag == t ? Color.paper : Color.ink)
+                        .overlay(Capsule().stroke(Color.line, lineWidth: 2))
+                        .clipShape(Capsule())
+                }
+            }.padding(2)
+        }
+    }
+    private func card(_ p: Person) -> some View {
+        NavigationLink { ChatView(person: p) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Color.tints[p.id % 5].aspectRatio(0.8, contentMode: .fit)
+                    .overlay(Portrait(person: p, size: 64)).clipShape(RoundedRectangle(cornerRadius: 20))
+                Text(p.name).font(.system(.headline, design: .rounded))
+                Text(p.tagline).font(.subheadline).foregroundColor(Color.soft).lineLimit(2)
+                Text(p.tag).font(.caption).foregroundColor(Color.soft)
+            }.multilineTextAlignment(.leading)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                if favorites.remove(p.id) == nil { favorites.insert(p.id) }
+                UserDefaults.standard.set(Array(favorites), forKey: "fav")
+            } label: {
+                Image(systemName: favorites.contains(p.id) ? "heart.fill" : "heart")
+                    .foregroundColor(.red).frame(width: 40, height: 40).background(Circle().fill(Color.white))
+            }.padding(8).accessibilityLabel("Favorite \(p.name)")
+        }
+    }
+    private func load() async {
         loading = true
-        do { people = try await api.characters(search); error = "" }
+        do {
+            let r = try await api.home(search, tag)
+            people = r.all; recent = r.recent; error = ""
+        }
         catch is CancellationError {}
         catch let e { error = e.localizedDescription }
         loading = false
     }
 }
 
-struct Avatar: View {
+struct Portrait: View {
     @EnvironmentObject var api: API
     let person: Person
+    let size: CGFloat
     var body: some View {
         AsyncImage(url: person.image.flatMap { api.url("/uploads/\($0)") }) { $0.resizable().scaledToFill() }
-            placeholder: { Text(person.name.prefix(1)).font(.title2.bold()).frame(maxWidth: .infinity, maxHeight: .infinity).background(.yellow).foregroundColor(.black) }
-            .frame(width: 48, height: 48).clipShape(Circle())
+            placeholder: { Text(person.name.prefix(1)).font(.system(size: size, weight: .heavy, design: .rounded)).foregroundColor(.black) }
+    }
+}
+
+struct Avatar: View {
+    let person: Person
+    let size: CGFloat
+    var body: some View {
+        Color.tints[person.id % 5].frame(width: size, height: size)
+            .overlay(Portrait(person: person, size: size * 0.45)).clipShape(Circle())
     }
 }
