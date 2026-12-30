@@ -57,21 +57,23 @@ extension UIFont {
 }
 
 struct Word: Identifiable { let id: Int; let start: Int; var letters: [Character]; let italic: Bool; let bold: Bool }
-struct Block: Identifiable { let id: Int; let speech: Bool; var lines: [[Word]] }
+struct Line { let words: [Word]; let gap: Bool }
+struct Block: Identifiable { let id: Int; let speech: Bool; var lines: [Line] }
 
 // *actions* are italic, **bold** is bold, and "speech" gets its own bubble without the quote marks.
 func parse(_ text: String, upTo limit: Int) -> [Block] {
     var blocks: [Block] = [], words: [Word] = []
     var word: Word?
     var speech = false, closing = false, italic = false, bold = false
-    var stars = 0, count = 0
+    var stars = 0, count = 0, breaks = 0
+    var gap = false
     func endWord() { if let w = word { words.append(w); word = nil; count += 1 } }
     func endLine() {
         endWord()
         if words.isEmpty { return }
-        if blocks.last?.speech == speech { blocks[blocks.count - 1].lines.append(words) }
-        else { blocks.append(Block(id: blocks.count, speech: speech, lines: [words])) }
-        words = []
+        if blocks.last?.speech == speech { blocks[blocks.count - 1].lines.append(Line(words: words, gap: gap)) }
+        else { blocks.append(Block(id: blocks.count, speech: speech, lines: [Line(words: words, gap: gap)])) }
+        words = []; gap = false
     }
     func flushStars() {
         if stars >= 2 { bold.toggle() } else if stars == 1 { italic.toggle() }
@@ -81,10 +83,11 @@ func parse(_ text: String, upTo limit: Int) -> [Block] {
         if i > limit { break }
         if ch == "*" { stars += 1; continue }
         flushStars()
+        if !ch.isNewline { breaks = 0 }
         if closing && !".,!?;:…".contains(ch) { endLine(); speech = false; closing = false }
         if ch == "“" || (ch == "\"" && !speech) { endLine(); speech = true }
         else if ch == "”" || ch == "\"" { closing = speech }
-        else if ch.isNewline { endLine(); speech = false; closing = false }
+        else if ch.isNewline { endLine(); speech = false; closing = false; breaks += 1; if breaks > 1 && !blocks.isEmpty { gap = true } }
         else {
             if word == nil { word = Word(id: count, start: i, letters: [], italic: italic, bold: bold) }
             word?.letters.append(ch)
@@ -126,9 +129,9 @@ struct RichText: View {
         }
     }
     private func lines(_ block: Block) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 7) {
             ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
-                Flow { ForEach(line) { word($0, block.speech) } }
+                Flow { ForEach(line.words) { word($0, block.speech) } }.padding(.top, line.gap ? 12 : 0)
             }
         }
     }
